@@ -25,9 +25,9 @@ select{font:16px system-ui;padding:8px;border-radius:6px;margin:4px}
 <button id="mu" style="position:absolute;top:52px;left:160px;padding:8px 14px;font-size:14px">Sound on</button>
 <div id="t"><div><button data-k="L" aria-label="Steer left">◀</button><button data-k="R" aria-label="Steer right">▶</button></div><div><button data-k="G">Dart</button><button data-k="K">Kick</button><button data-k="F">Ink</button><button data-k="B">Brake</button><button data-k="P">▲ Speed</button></div></div>
 <div id="m"><h1>Need for Chair</h1><p id="msg">Friday, 6 pm. The boss has left. First chair to reach the pantry wins the last samosa.</p>
-<p>Hold <b>Speed</b> (↑). Grab chai for a boost and a file for a shield. Dart (Z, 8 shots), Kick (X) and Ink (F) knock rivals down. On Normal and Hard they kick you too.</p>
+<p>Hold <b>Speed</b> (↑). Grab chai for a boost and a file for a shield. Dart (Shift+Space, 8 shots), Kick (X) and Ink (Space) knock rivals down. On Normal and Hard they kick you too.</p>
 <p id="co" style="color:#ffd23f;font-weight:700"></p>
-<div><select id="ch" aria-label="Character"></select><select id="tr" aria-label="Track"><option value="0">Office corridor</option><option value="1">Cafeteria</option><option value="2">Parking lot</option></select><select id="df" aria-label="Difficulty"><option value="0">Easy</option><option value="1" selected>Normal</option><option value="2">Hard</option></select></div>
+<div><select id="ch" aria-label="Character"></select><select id="tr" aria-label="Track"><option value="0">Office corridor</option><option value="1">Cafeteria</option><option value="2">Parking lot</option><option value="3">Championship (3 races)</option></select><select id="df" aria-label="Difficulty"><option value="0">Easy</option><option value="1" selected>Normal</option><option value="2">Hard</option></select></div>
 <button id="go">Start race</button></div></div>
 <script>
 const c=document.getElementById('c'),x=c.getContext('2d'),$=id=>document.getElementById(id);
@@ -43,13 +43,14 @@ function hurt(msg){
   me.spin=1.3;me.v*=.35;say(msg);
 }
 function reset(){
-  TR=+$('tr').value;DF=+$('df').value;LEN=TRACKS[TR][0];
+  const sel=+$('tr').value;champ=sel<3?null:champ||{race:0,pts:[0,0,0,0,0]};
+  TR=champ?champ.race:sel;DF=+$('df').value;LEN=TRACKS[TR][0];
   items=[];for(let z=45;z<LEN-30;z+=55+Math.random()*30)items.push({z,x:Math.random()*2.6-1.3,t:Math.random()<.6?'chai':'file'});
   me={z:0,x:0,v:0,vx:0,e:100,k:1,spin:0,done:0,ammo:8,darts:[],ko:0,c:+$('ch').value};
   rivals=[['Priya (HR)','#e4578a',-1.2,4.7],['Raj (IT)','#35a7ff',1.2,5.0],['Meena (Accounts)','#53c68c',-.5,4.4],['Boss','#8b5cf6',.6,5.2]]
     .map(([n,col,px,s])=>({n,col,x:px,z:1.5,v:0,s,done:0}));
   obs=[];for(let z=30;z<LEN-15;z+=19-DF*4+Math.random()*9)obs.push({z,x:Math.random()*3-1.5,t:Math.random()<.5?'box':'coffee'});
-  time=0;count=3;note='';shots=[];
+  time=0;count=3;note='';shots=[];walkers=[];wt=3;
 }
 // all sounds are synthesised, so the game stays a single file
 let ac,hum,muted=false;
@@ -73,6 +74,8 @@ function leg(p,side){
 function kick(){
   if(state!=='race'||me.done||me.spin>0||me.cd>0)return;
   me.cd=1;me.leg=.3;me.side=1;
+  const w=walkers.find(w=>!w.down&&Math.abs(w.z-me.z)<2.2&&Math.abs(w.x-me.x)<1.4);
+  if(w){w.down=.01;me.side=w.x<me.x?-1:1;me.ko++;say('Kick! The walker is down');return}
   const r=rivals.find(r=>!(r.down>0)&&!r.done&&Math.abs(r.z-me.z)<2.2&&Math.abs(r.x-me.x)<1.4);
   if(!r){say('Missed. Get closer to kick');return}
   me.side=r.x<me.x?-1:1;r.down=4.5;r.dir=me.side;r.v=me.v+2.5;me.cryer=r;
@@ -99,12 +102,49 @@ function pick(){
   if(coins<CH[i][5]){$('msg').textContent='You need '+(CH[i][5]-coins)+' more coins for '+CH[i][0]+'.';return false}
   coins-=CH[i][5];owned.push(i);save();fill();return true;
 }
+let champ=null;
+// championship points: 10, 7, 5, 3, 1 over three races
+function score(){
+  const names=['You',...rivals.map(r=>r.n)];
+  const order=[me,...rivals].map((p,i)=>({i,k:p.done||1e4-p.z})).sort((a,b)=>a.k-b.k);
+  order.forEach((o,n)=>champ.pts[o.i]+=[10,7,5,3,1][n]);champ.race++;
+  const table=champ.pts.map((p,i)=>[p,names[i]]).sort((a,b)=>b[0]-a[0]).map(a=>a[1]+' '+a[0]).join(', ');
+  if(champ.race<3){$('msg').textContent+=' Points after race '+champ.race+': '+table+'.';$('go').textContent='Next race';return}
+  const won=champ.pts[0]>=Math.max(...champ.pts);if(won){coins+=200;save();fill()}
+  $('msg').textContent=(won?'🏆 Champion! 200 bonus coins. ':'Championship over. ')+'Final points: '+table+'.';
+  $('go').textContent='New championship';champ=null;
+}
 let shots=[],endT;
 function restart(){clearTimeout(endT);if(!pick())return;for(const k in keys)keys[k]=0;reset();$('m').style.display='none';window.focus();audio();state='count'}
 $('mu').onclick=()=>{muted=!muted;audio();$('mu').textContent=muted?'Sound off':'Sound on';$('mu').blur()};
 function shoot(){
   if(state!=='race'||me.done||me.spin>0||me.gun>0)return;
   me.gun=.7;shots.push({z:me.z+.5,x:me.x,life:1.2});
+}
+let walkers=[],wt=3;
+// coworkers who walk towards you, weave across your path and kick
+function walk(dt){
+  wt-=dt;
+  if(wt<=0&&me.z<LEN-40&&!me.done){wt=5-DF*1.3+Math.random()*2;walkers.push({z:me.z+32,x:Math.random()*3-1.5,p:Math.random()*6,down:0,leg:0})}
+  for(const w of walkers){
+    w.leg-=dt;if(w.down){w.down+=dt;continue}
+    w.z-=(1.4+DF*.5)*dt;
+    if(w.z>me.z)w.x+=(Math.sign(me.x-w.x)*(.2+DF*.25)+Math.sin(time*2+w.p)*.6)*dt;
+    w.x=Math.max(-1.8,Math.min(1.8,w.x));
+    const hit=[...shots,...me.darts].find(b=>Math.abs(b.z-w.z)<.8&&Math.abs(b.x-w.x)<.65);
+    if(hit){hit.life=0;hit.left=0;w.down=.01;me.ko++;say('Got the walker!');continue}
+    if(!w.done&&!me.done&&Math.abs(w.z-me.z)<1&&Math.abs(w.x-me.x)<.8){w.done=1;w.leg=.5;me.vx=(me.x<w.x?-1:1)*4;hurt('A coworker kicked you!')}
+  }
+  walkers=walkers.filter(w=>w.z>me.z-2&&w.down<3);
+}
+function person(p,w){
+  const s=p.s;x.save();x.translate(p.x,p.y);if(w.down)x.rotate(Math.min(1.5,w.down*5));
+  const step=w.down?0:Math.sin(time*8+w.p)*.08*s;
+  box(-.2*s,-.7*s,.15*s,.7*s+Math.min(0,step),'#2b3a55');box(.05*s,-.7*s,.15*s,.7*s+Math.min(0,-step),'#2b3a55');
+  box(-.25*s,-1.35*s,.5*s,.7*s,'#f4f4f4',.12*s);box(-.04*s,-1.3*s,.08*s,.45*s,'#b00020');
+  x.fillStyle='#b97a56';x.beginPath();x.arc(0,-1.52*s,.18*s,0,7);x.fill();box(-.18*s,-1.73*s,.36*s,.13*s,'#1b1410',.06*s);
+  if(w.leg>0){box(-.1*s,-.6*s,.2*s,.55*s,'#2b3a55');box(-.16*s,-.14*s,.32*s,.22*s,'#111')}
+  x.restore();
 }
 function update(dt){
   if(state==='count'){const n=Math.ceil(count);count-=dt;if(Math.ceil(count)<n)tone(count<=0?900:450,count<=0?900:450,.2);if(count<=0)state='race';return}
@@ -137,6 +177,7 @@ function update(dt){
     else if(o.t==='box'){me.v*=.25;me.vx=(me.x<o.x?-2:2);say(['Crashed into the printer paper','Crashed into a canteen table','Crashed into a parked car'][TR])}
     else{me.spin=1;me.vx+=(Math.random()-.5)*5;say(TR===2?'Oil patch. You are spinning':'Coffee spill. You are spinning')}
   }
+  walk(dt);
   for(const r of rivals){
     if(r.down>0){r.down-=dt;if(r.down<=0)r.ink=0;r.v=Math.max(0,r.v-dt*4);r.z+=r.v*dt;r.x=Math.max(-1.8,Math.min(1.8,r.x+r.dir*r.v*dt*.15));continue}
     const target=r.done?0:r.s*(.9+DF*.17)+Math.sin(time*1.3+r.s*9)*.8+(DF&&me.z-r.z>8?1.5:0);
@@ -145,7 +186,15 @@ function update(dt){
     const foe=rivals.find(o=>o!==r&&!(o.down>0)&&!o.done&&Math.abs(o.z-r.z)<3);
     if(foe&&!r.done){r.x+=Math.sign(foe.x-r.x)*dt*.5;
       if(r.cd<=0&&Math.abs(foe.x-r.x)<1.6){r.cd=7+Math.random()*4;r.leg=.4;r.side=foe.x<r.x?-1:1;foe.down=4.5;foe.dir=r.side;foe.v=r.v+2;me.cryer=foe;say(r.n+' kicked '+foe.n+'!')}}
-    r.v+=(target-r.v)*dt*.7;r.z+=r.v*dt;
+    // rival personalities
+    let add=0;r.boost=(r.boost||0)-dt;
+    if(r.n==='Boss'&&r.z>me.z&&r.z-me.z<8)r.x+=Math.sign(me.x-r.x)*dt*1.1;
+    if(r.n.startsWith('Raj')){const i=items.find(i=>!i.got&&i.z>r.z-.5&&i.z-r.z<12);
+      if(i){r.x+=Math.sign(i.x-r.x)*dt*1.5;if(Math.abs(i.z-r.z)<.8&&Math.abs(i.x-r.x)<.65){i.got=1;r.boost=4}}
+      if(r.boost>0)add=2}
+    if(r.n.startsWith('Priya')&&Math.abs(r.z-me.z)<3)r.x+=(Math.sign(r.x-me.x)||1)*dt*1.5;
+    if(r.n.startsWith('Meena')&&r.z>LEN*.75)add=1.4;
+    r.v+=(target+add-r.v)*dt*.7;r.z+=r.v*dt;
     const near=obs.find(o=>o.z>r.z&&o.z-r.z<4&&Math.abs(o.x-r.x)<.7);
     if(near)r.x+=(r.x<near.x?-1:1)*dt*1.5;
     r.x=Math.max(-1.7,Math.min(1.7,r.x));
@@ -158,7 +207,7 @@ function finish(){
   const place=1+rivals.filter(r=>r.done&&r.done<me.done).length;
   const earn=[50,35,25,15,10][place-1]*(DF+1)+me.ko*5;coins+=earn;save();fill();
   let best=me.done;try{best=Math.min(best,+localStorage['nfc'+TR+DF]||best);localStorage['nfc'+TR+DF]=best}catch(e){}
-  endT=setTimeout(()=>{state='menu';$('msg').textContent=(place===1?'You won the last samosa! ':'You finished '+place+' of 5. ')+earn+' coins earned. Time '+me.done.toFixed(1)+' s, best '+best.toFixed(1)+' s.';$('go').textContent='Race again';$('m').style.display='flex'},1200);
+  endT=setTimeout(()=>{state='menu';$('msg').textContent=(place===1?'You won the last samosa! ':'You finished '+place+' of 5. ')+earn+' coins earned. Time '+me.done.toFixed(1)+' s, best '+best.toFixed(1)+' s.';$('go').textContent='Race again';if(champ)score();$('m').style.display='flex'},6500);
 }
 // camera sits 3 m behind the player
 function proj(z,px){
@@ -213,6 +262,29 @@ function fallen(p,r){
   if(r.ink){const X=p.x+r.dir*.6*s*Math.min(1,a/.8);x.fillStyle='#6a1bd1';
     for(let j=0;j<14;j++){const g=j*2.4,d=(.08+(j%5)*.07)*s*Math.min(1,a*4);x.beginPath();x.arc(X+Math.cos(g)*d,p.y-.4*s+Math.sin(g)*d*.8,(.03+(j%3)*.025)*s,0,7);x.fill()}}
 }
+// finish scene: your rider dances and teases the boss
+function party(){
+  const t=time-me.done,s=Math.min(W*.3,H*.22),Y=H*.68,beat=Math.sin(t*9);
+  const line=(a,b,c,d,w,col)=>{x.strokeStyle=col;x.lineWidth=w*s;x.lineCap='round';x.beginPath();x.moveTo(a*s,b*s);x.lineTo(c*s,d*s);x.stroke()};
+  const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a*s,b*s,r*s,0,7);x.fill()};
+  x.fillStyle='#1d2a33ee';x.fillRect(0,0,W,H);
+  for(let i=0;i<40;i++){x.fillStyle=['#ffd23f','#e4578a','#35a7ff','#53c68c'][i%4];x.fillRect((i*97)%W,(i*53+t*(90+i%5*30))%H,7,12)}
+  x.save();x.translate(W*.32+Math.sin(t*4.5)*.15*s,Y-Math.abs(beat)*.12*s);
+  line(-.1,-.5,-.25-beat*.1,0,.12,'#2b3a55');line(.1,-.5,.25-beat*.1,0,.12,'#2b3a55');
+  box(-.22*s,-1.1*s,.44*s,.65*s,CH[me.c][1],.12*s);
+  line(-.2,-1,-.55,-1.1-beat*.45,.09,'#b97a56');line(.2,-1,.55,-1.1+beat*.45,.09,'#b97a56');
+  dot(beat*.05,-1.32,.2,'#b97a56');dot(-.07,-1.37,.028,'#111');line(.04,-1.37,.12,-1.37,.025,'#111');dot(.02,-1.23,.07,'#4a1010');dot(.05,-1.19,.045,'#ff6f91');
+  x.restore();
+  x.save();x.translate(W*.75+Math.sin(t*30)*.01*s,Y);
+  box(-.3*s,-1.1*s,.6*s,.7*s,'#2d343c',.1*s);box(-.22*s,-1*s,.44*s,.6*s,'#8b5cf6',.1*s);box(-.33*s,-.42*s,.66*s,.12*s,'#20252b');line(0,-.3,0,-.05,.08,'#777');line(-.3,-.03,.3,-.03,.07,'#111');
+  dot(0,-1.22,.2,'#d9534f');line(-.13,-1.33,-.03,-1.27,.03,'#111');line(.13,-1.33,.03,-1.27,.03,'#111');line(-.07,-1.12,.07,-1.12,.03,'#111');
+  for(let i=0;i<3;i++){const f=(t+i/3)%1;x.globalAlpha=1-f;dot((i-1)*.18,-1.5-f*.4,.04+f*.07,'#fff')}
+  x.globalAlpha=1;x.restore();
+  const boss=rivals[3],beat2=!boss.done||boss.done>me.done;
+  x.fillStyle='#fff';x.textAlign='center';x.font='900 '+Math.min(24,W/18)+'px system-ui';
+  x.fillText(beat2?'Boss, where is your chair speed? 😜':'You won the race, Boss. I win the dance!',W/2,H*.2);
+  x.font='700 15px system-ui';x.fillText(beat2?'Boss: “See me on Monday.”':'Boss: “Stop dancing. Start working.”',W/2,H*.2+30);
+}
 function draw(){
   x.fillStyle='#cfd8dc';x.fillRect(0,0,W,H);
   for(let i=45;i>=0;i--){
@@ -227,10 +299,11 @@ function draw(){
     if(Math.round(z0/1.5)%4===0){const l=proj(z0,0);box(l.x-.5*l.s,l.y-2.9*l.s,l.s,.1*l.s,'#fffbe0',2)}
   }
   for(const b of shots){const p=proj(b.z,b.x);x.fillStyle='#6a1bd1';x.beginPath();x.arc(p.x,p.y-.8*p.s,.1*p.s,0,7);x.fill()}
-  const things=[...obs.map(o=>({z:o.z,o})),...rivals.map(r=>({z:r.z,r})),...items.filter(i=>!i.got).map(i=>({z:i.z,i})),...me.darts.map(d=>({z:d.z,d})),{z:me.z,me:1}].sort((a,b)=>b.z-a.z);
+  const things=[...obs.map(o=>({z:o.z,o})),...rivals.map(r=>({z:r.z,r})),...items.filter(i=>!i.got).map(i=>({z:i.z,i})),...me.darts.map(d=>({z:d.z,d})),...walkers.map(w=>({z:w.z,w})),{z:me.z,me:1}].sort((a,b)=>b.z-a.z);
   for(const t of things){
     if(t.z-me.z<-1.8||t.z-me.z>55)continue;
-    if(t.i){const p=proj(t.z,t.i.x),s=p.s,chai=t.i.t==='chai';
+    if(t.w)person(proj(t.z,t.w.x),t.w);
+    else if(t.i){const p=proj(t.z,t.i.x),s=p.s,chai=t.i.t==='chai';
       box(p.x-.25*s,p.y-.85*s,.5*s,.5*s,chai?'#ff9f1c':'#2ec4b6',.1*s);x.fillStyle='#111';x.textAlign='center';x.font='800 '+.17*s+'px system-ui';x.fillText(chai?'CHAI':'FILE',p.x,p.y-.54*s)}
     else if(t.d){const p=proj(t.z,t.d.x),s=p.s;box(p.x-.07*s,p.y-.85*s,.14*s,.24*s,'#ff7a00',.06*s);box(p.x-.09*s,p.y-.88*s,.18*s,.08*s,'#1456d9',.03*s)}
     else if(t.o){const p=proj(t.z,t.o.x),s=p.s;
@@ -256,7 +329,9 @@ function draw(){
   if(me.boost>0||me.shield>0)x.fillText((me.boost>0?'Boost '+Math.ceil(me.boost)+' s  ':'')+(me.shield>0?'Shield '+Math.ceil(me.shield)+' s':''),W/2,116);
   if(state==='count'){x.font='900 80px system-ui';x.fillText(Math.ceil(count),W/2,H*.4)}
   else if(noteT>0){x.font='800 17px system-ui';x.fillText(note,W/2,94)}
+  if(me.done&&state==='race')party();
 }
+addEventListener('keydown',e=>{if(e.code!=='Space'||state==='menu')return;e.preventDefault();if(!e.repeat)e.shiftKey?dart():shoot()});
 function loop(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;update(dt);if(hum)hum.gain.value=state==='race'&&!muted?me.v*.006:0;draw();requestAnimationFrame(loop)}
 const map={ArrowLeft:'L',ArrowRight:'R',ArrowDown:'B',ArrowUp:'P',a:'L',d:'R',s:'B',w:'P'};
 addEventListener('keydown',e=>{if(e.key.toLowerCase()==='z'&&!e.repeat)dart();if(e.key.toLowerCase()==='x'&&!e.repeat)kick();if(e.key.toLowerCase()==='f'&&!e.repeat)shoot();const k=map[e.key];if(!k||state==='menu')return;e.preventDefault();keys[k]=1});
