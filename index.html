@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Need for Chair</title>
+<meta name="claude:search" content="Need for Chair is an office chair racing game. You push off the floor, steer past boxes and coffee spills, and race coworkers down a 3D-style office corridor. A casual arcade racer for keyboard or touch.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{height:100%;margin:0}
+body{background:#1d2a33;color:#fff;font:15px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#w{position:relative;height:100%;max-width:900px;margin:auto}
+canvas{width:100%;height:100%;display:block}
+#m{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1d2a33e6;text-align:center;padding:20px;overflow:auto}
+h1{font:italic 900 clamp(32px,9vw,60px) system-ui;margin:0 0 8px;color:#ffd23f}
+p{max-width:46ch;line-height:1.5;margin:6px}
+button{font:700 17px system-ui;border:0;border-radius:8px;padding:14px 22px;background:#ffd23f;color:#1d2a33}
+#t{position:absolute;bottom:10px;left:8px;right:8px;display:flex;gap:8px}
+#t button{flex:1;opacity:.8;padding:18px 0}
+</style></head><body>
+<div id="w"><canvas id="c"></canvas>
+<button id="rs" style="position:absolute;top:52px;left:8px;padding:8px 14px;font-size:14px">↻ Restart (Q)</button>
+<div id="t"><button data-k="L" aria-label="Steer left">◀</button><button data-k="R" aria-label="Steer right">▶</button><button data-k="B">Brake</button><button data-k="G">Shoot</button><button data-k="K">Kick</button><button data-k="F">Ink</button><button data-k="P" style="flex:2">▲ Speed</button></div>
+<div id="m"><h1>Need for Chair</h1><p id="msg">Friday, 6 pm. The boss has left. First chair to reach the pantry wins the last samosa.</p>
+<p>Hold <b>↑</b> to speed up. Steer with ← →, brake with ↓. Avoid boxes and coffee spills. Press <b>Shoot</b> (Z) to fire your foam dart blaster; you get 8 darts. Press <b>Kick</b> (X) beside a rival to send them tumbling, or fire the ink blaster (F) at riders ahead.</p>
+<button id="go">Start race</button></div></div>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),$=id=>document.getElementById(id);
+const LEN=450,keys={};
+let W,H,me,rivals,obs,time,count,state='menu',note='',noteT=0,last;
+function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+const curve=z=>Math.sin(z/45)*1.6+Math.sin(z/19)*.5;
+function reset(){
+  me={z:0,x:0,v:0,vx:0,e:100,k:1,spin:0,done:0,ammo:8,darts:[]};
+  rivals=[['Priya (HR)','#e4578a',-1.2,4.7],['Raj (IT)','#35a7ff',1.2,5.0],['Meena (Accounts)','#53c68c',-.5,4.4],['Boss','#8b5cf6',.6,5.2]]
+    .map(([n,col,px,s])=>({n,col,x:px,z:1.5,v:0,s,done:0}));
+  obs=[];for(let z=30;z<LEN-15;z+=14+Math.random()*9)obs.push({z,x:Math.random()*3-1.5,t:Math.random()<.5?'box':'coffee'});
+  time=0;count=3;note='';shots=[];
+}
+function say(s){note=s;noteT=1.6}
+function leg(p,side){
+  x.strokeStyle='#2b3a55';x.lineWidth=.13*p.s;x.beginPath();x.moveTo(p.x,p.y-.5*p.s);x.lineTo(p.x+side*.95*p.s,p.y-.6*p.s);x.stroke();box(p.x+side*.95*p.s-.1*p.s,p.y-.7*p.s,.2*p.s,.18*p.s,'#111');
+}
+function kick(){
+  if(state!=='race'||me.done||me.spin>0||me.cd>0)return;
+  me.cd=1;me.leg=.3;me.side=1;
+  const r=rivals.find(r=>!(r.down>0)&&!r.done&&Math.abs(r.z-me.z)<2.2&&Math.abs(r.x-me.x)<1.4);
+  if(!r){say('Missed. Get closer to kick');return}
+  me.side=r.x<me.x?-1:1;r.down=4.5;r.dir=me.side;r.v=me.v+2.5;me.cryer=r;
+  say(r.n+' goes flying!');
+}
+// foam dart blaster: 8 darts, slight homing
+function shoot(){
+  if(state!=='race'||me.done||me.spin>0||me.gcd>0)return;
+  if(!me.ammo){say('Out of darts');return}
+  me.ammo--;me.gcd=.4;me.darts.push({z:me.z+.5,x:me.x,left:25});
+}
+let shots=[],endT;
+function restart(){clearTimeout(endT);for(const k in keys)keys[k]=0;reset();$('m').style.display='none';window.focus();state='count'}
+function shoot(){
+  if(state!=='race'||me.done||me.spin>0||me.gun>0)return;
+  me.gun=.7;shots.push({z:me.z+.5,x:me.x,life:1.2});
+}
+function update(dt){
+  if(state==='count'){count-=dt;if(count<=0)state='race';return}
+  if(state!=='race')return;
+  time+=dt;noteT-=dt;me.cd-=dt;me.leg-=dt;me.gun-=dt;
+  for(const b of shots){b.z+=28*dt;b.life-=dt;
+    const r=rivals.find(r=>!(r.down>0)&&!r.done&&Math.abs(r.z-b.z)<.8&&Math.abs(r.x-b.x)<.65);
+    if(r){b.life=0;r.down=4.5;r.dir=r.x<me.x?-1:1;r.v+=1;r.ink=1;me.cryer=r;say('Splat! '+r.n+' got inked')}}
+  shots=shots.filter(b=>b.life>0);me.gcd-=dt;
+  for(const d of me.darts){
+    d.z+=18*dt;d.left-=18*dt;
+    const t=rivals.filter(r=>!(r.down>0)&&!r.done&&r.z>d.z-1&&Math.abs(r.x-d.x)<1.3).sort((a,b)=>a.z-b.z)[0];
+    if(!t)continue;
+    d.x+=(t.x-d.x)*Math.min(1,dt*8);
+    if(Math.abs(t.z-d.z)<1&&Math.abs(t.x-d.x)<.7){d.left=0;t.down=4.5;t.dir=t.x<d.x?-1:1;t.v=me.v+2;me.cryer=t;say('Dart hit '+t.n+'!')}
+  }
+  me.darts=me.darts.filter(d=>d.left>0);
+  if(keys.P&&!me.done&&me.spin<=0)me.v+=2.4*dt;
+  const steer=me.spin>0||me.done?0:(keys.R?1:0)-(keys.L?1:0);
+  me.vx+=(steer*13-curve(me.z)*me.v*.12-me.vx*5.5)*dt;
+  me.x+=me.vx*dt;
+  me.v=Math.max(0,Math.min(7.5,me.v-(.35+me.v*.09+(keys.B?4:0)+(me.done?3:0))*dt));
+  me.z+=me.v*dt;me.spin-=dt;
+  if(Math.abs(me.x)>2){me.x=Math.sign(me.x)*2;me.vx*=-.5;me.v*=.75;say('You hit a cubicle wall')}
+  for(const o of obs)if(!o.hit&&Math.abs(o.z-me.z)<.7&&Math.abs(o.x-me.x)<.55){
+    o.hit=1;
+    if(o.t==='box'){me.v*=.25;me.vx=(me.x<o.x?-2:2);say('Crashed into the printer paper')}
+    else{me.spin=1;me.vx+=(Math.random()-.5)*5;say('Coffee spill. You are spinning')}
+  }
+  for(const r of rivals){
+    if(r.down>0){r.down-=dt;if(r.down<=0)r.ink=0;r.v=Math.max(0,r.v-dt*4);r.z+=r.v*dt;r.x=Math.max(-1.8,Math.min(1.8,r.x+r.dir*r.v*dt*.15));continue}
+    const target=r.done?0:r.s+Math.sin(time*1.3+r.s*9)*.8;
+    r.cd=(r.cd===undefined?3+Math.random()*3:r.cd)-dt;r.leg-=dt;
+    const foe=rivals.find(o=>o!==r&&!(o.down>0)&&!o.done&&Math.abs(o.z-r.z)<3);
+    if(foe&&!r.done){r.x+=Math.sign(foe.x-r.x)*dt*.5;
+      if(r.cd<=0&&Math.abs(foe.x-r.x)<1.6){r.cd=7+Math.random()*4;r.leg=.4;r.side=foe.x<r.x?-1:1;foe.down=4.5;foe.dir=r.side;foe.v=r.v+2;me.cryer=foe;say(r.n+' kicked '+foe.n+'!')}}
+    r.v+=(target-r.v)*dt*.7;r.z+=r.v*dt;
+    const near=obs.find(o=>o.z>r.z&&o.z-r.z<4&&Math.abs(o.x-r.x)<.7);
+    if(near)r.x+=(r.x<near.x?-1:1)*dt*1.5;
+    r.x=Math.max(-1.7,Math.min(1.7,r.x));
+    if(!r.done&&r.z>=LEN)r.done=time;
+    if(Math.abs(r.z-me.z)<.6&&Math.abs(r.x-me.x)<.6){const d=Math.sign(me.x-r.x)||1;me.vx=d*2;r.x-=d*.15;me.v*=.97;say('Bumped '+r.n)}
+  }
+  if(!me.done&&me.z>=LEN){me.done=time;finish()}
+}
+function finish(){
+  const place=1+rivals.filter(r=>r.done&&r.done<me.done).length;
+  let best=me.done;try{best=Math.min(best,+localStorage.nfc||best);localStorage.nfc=best}catch(e){}
+  endT=setTimeout(()=>{state='menu';$('msg').textContent=(place===1?'You won the last samosa! ':'You finished '+place+' of 5. ')+'Time '+me.done.toFixed(1)+' s, best '+best.toFixed(1)+' s.';$('go').textContent='Race again';$('m').style.display='flex'},1200);
+}
+// camera sits 3 m behind the player
+function proj(z,px){
+  const d=z-me.z+3,f=Math.min(W,H*1.3)*.75;
+  let bend=0;const n=Math.max(0,z-me.z);bend=curve(me.z+n/2)*n*n*.012;
+  return{x:W/2+(px+bend-me.x*.7)*f/d,y:H*.34+1.9*f/d,s:f/d,d};
+}
+function quad(a,b,c2,d,col){x.fillStyle=col;x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);x.lineTo(c2[0],c2[1]);x.lineTo(d[0],d[1]);x.fill()}
+function box(X,Y,w,h,col,r=4){x.fillStyle=col;x.beginPath();x.roundRect?x.roundRect(X,Y,w,h,r):x.rect(X,Y,w,h);x.fill()}
+function chair(p,col,name,spin,phase){
+  const s=p.s;x.save();x.translate(p.x,p.y);
+  x.fillStyle='#0004';x.beginPath();x.ellipse(0,0,.42*s,.1*s,0,0,7);x.fill();
+  if(spin>0)x.scale(Math.cos(spin*14),1);
+  x.strokeStyle='#222';x.lineWidth=.06*s;x.lineCap='round';
+  for(const k of[-.32,-.16,.16,.32]){x.beginPath();x.moveTo(0,-.17*s);x.lineTo(k*s,-.05*s);x.stroke();box(k*s-.04*s,-.07*s,.08*s,.08*s,'#111',.04*s)}
+  box(-.04*s,-.45*s,.08*s,.3*s,'#777',0);
+  const kick=Math.sin(phase)*.1*s;
+  x.strokeStyle='#2b3a55';x.lineWidth=.11*s;
+  for(const k of[-1,1]){x.beginPath();x.moveTo(k*.14*s,-.5*s);x.lineTo(k*.33*s,-.38*s);x.lineTo(k*.3*s,-.04*s+Math.min(0,k*kick));x.stroke()}
+  box(-.3*s,-.55*s,.6*s,.12*s,'#20252b',.04*s);
+  box(-.23*s,-1.12*s,.46*s,.6*s,col,.14*s);
+  x.fillStyle='#b97a56';x.beginPath();x.arc(0,-1.27*s,.15*s,0,7);x.fill();
+  x.fillStyle='#1b1410';x.beginPath();x.arc(0,-1.3*s,.155*s,2.8,6.6);x.fill();
+  box(-.27*s,-.95*s,.54*s,.45*s,'#2d343c',.1*s);
+  x.restore();
+  if(name){x.fillStyle='#111';x.font='700 12px system-ui';x.textAlign='center';x.fillText(name,p.x,p.y-1.55*s)}
+}
+// rider thrown off the chair, then sitting on the floor crying
+function rider(X,Y,s,col,a,dir){
+  x.save();x.lineCap='round';
+  if(a<.8){const q=a/.8;x.translate(X+dir*q*.6*s,Y-Math.sin(q*3.14)*s-.4*s);x.rotate(dir*q*6.28)}
+  else x.translate(X+dir*.6*s,Y+(a<4?Math.sin(a*18)*.015*s:0));
+  const line=(x1,y1,x2,y2,w,c)=>{x.strokeStyle=c;x.lineWidth=w*s;x.beginPath();x.moveTo(x1*s,y1*s);x.lineTo(x2*s,y2*s);x.stroke()};
+  const dot=(px,py,r,c)=>{x.fillStyle=c;x.beginPath();x.arc(px*s,py*s,r*s,0,7);x.fill()};
+  line(-.1,-.08,-.45,-.02,.12,'#2b3a55');line(.1,-.08,.45,-.02,.12,'#2b3a55');
+  box(-.2*s,-.6*s,.4*s,.55*s,col,.1*s);
+  dot(0,-.76,.17,'#b97a56');dot(0,-.86,.11,'#1b1410');
+  if(a>=.8){
+    const rub=Math.sin(a*12)*.03;
+    for(const k of[-1,1]){line(k*.19,-.5,k*.31,-.4,.08,col);line(k*.31,-.4,k*.13,-.73+rub,.07,'#b97a56');
+      line(k*.03,-.78,k*.11,-.8,.025,'#111');
+      for(let j=0;j<3;j++){const f=(a*1.6+j/3)%1;dot(k*(.11+f*.3),-.75-f*.2+f*f*.8,.028,'#2f9bff')}}
+    dot(0,-.68,.045+Math.abs(rub),'#4a1010');
+  }else{line(-.18,-.5,-.45,-.75,.08,col);line(.18,-.5,.45,-.75,.08,col)}
+  x.restore();
+}
+function fallen(p,r){
+  const a=4.5-r.down,s=p.s;
+  x.save();x.translate(p.x-r.dir*.3*s,p.y);x.rotate(-r.dir*Math.min(1.5,a*4));
+  box(-.3*s,-.55*s,.6*s,.12*s,'#20252b');box(-.04*s,-.45*s,.08*s,.4*s,'#777');box(-.32*s,-.1*s,.64*s,.08*s,'#111');box(-.27*s,-1.05*s,.54*s,.45*s,'#2d343c',.1*s);x.restore();
+  rider(p.x,p.y,s,r.col,a,r.dir);
+  if(r.ink){const X=p.x+r.dir*.6*s*Math.min(1,a/.8);x.fillStyle='#6a1bd1';
+    for(let j=0;j<14;j++){const g=j*2.4,d=(.08+(j%5)*.07)*s*Math.min(1,a*4);x.beginPath();x.arc(X+Math.cos(g)*d,p.y-.4*s+Math.sin(g)*d*.8,(.03+(j%3)*.025)*s,0,7);x.fill()}}
+}
+function draw(){
+  x.fillStyle='#cfd8dc';x.fillRect(0,0,W,H);
+  for(let i=45;i>=0;i--){
+    const z0=Math.floor(me.z/1.5)*1.5+i*1.5-1.5,z1=z0+1.5;
+    if(z0-me.z<-2)continue;
+    const a=proj(z0,-2.4),b=proj(z0,2.4),C=proj(z1,2.4),D=proj(z1,-2.4),alt=Math.round(z0/1.5)%2;
+    quad([a.x,a.y],[b.x,b.y],[C.x,C.y],[D.x,D.y],z0<LEN&&z1>=LEN?'#fff':alt?'#56707f':'#5f7a8a');
+    for(const[p,q]of[[a,D],[b,C]]){
+      quad([p.x,p.y],[q.x,q.y],[q.x,q.y-1.2*q.s],[p.x,p.y-1.2*p.s],alt?'#b9a58a':'#ab977c');
+      quad([p.x,p.y-1.2*p.s],[q.x,q.y-1.2*q.s],[q.x,q.y-2.6*q.s],[p.x,p.y-2.6*p.s],Math.round(z0/1.5)%5?'#e6ebee':'#9fd3f2');
+    }
+    if(Math.round(z0/1.5)%4===0){const l=proj(z0,0);box(l.x-.5*l.s,l.y-2.9*l.s,l.s,.1*l.s,'#fffbe0',2)}
+  }
+  for(const b of shots){const p=proj(b.z,b.x);x.fillStyle='#6a1bd1';x.beginPath();x.arc(p.x,p.y-.8*p.s,.1*p.s,0,7);x.fill()}
+  const things=[...obs.map(o=>({z:o.z,o})),...rivals.map(r=>({z:r.z,r})),...me.darts.map(d=>({z:d.z,d})),{z:me.z,me:1}].sort((a,b)=>b.z-a.z);
+  for(const t of things){
+    if(t.z-me.z<-1.8||t.z-me.z>55)continue;
+    if(t.d){const p=proj(t.z,t.d.x),s=p.s;box(p.x-.07*s,p.y-.85*s,.14*s,.24*s,'#ff7a00',.06*s);box(p.x-.09*s,p.y-.88*s,.18*s,.08*s,'#1456d9',.03*s)}
+    else if(t.o){const p=proj(t.z,t.o.x),s=p.s;
+      if(t.o.t==='box'){box(p.x-.35*s,p.y-.55*s,.7*s,.55*s,'#c08a4d');box(p.x-.05*s,p.y-.55*s,.1*s,.55*s,'#e8d3a8',0)}
+      else{x.fillStyle='#4a2c17';x.beginPath();x.ellipse(p.x,p.y,.48*s,.13*s,0,0,7);x.fill();box(p.x+.2*s,p.y-.2*s,.16*s,.18*s,'#fff')}
+    }else if(t.r&&t.r.down>0){fallen(proj(t.z,t.r.x),t.r);
+    }else if(t.r){const p=proj(t.z,t.r.x);chair(p,t.r.col,t.r.n,0,time*7+t.r.s);if(t.r.leg>0)leg(p,t.r.side)}
+    else{const p=proj(me.z,me.x);chair(p,'#f28c28','',me.spin,me.z*5);
+      box(p.x+.2*p.s,p.y-.86*p.s,.36*p.s,.14*p.s,'#ffd23f');box(p.x+.25*p.s,p.y-.76*p.s,.1*p.s,.18*p.s,'#1456d9');box(p.x+.54*p.s,p.y-.84*p.s,.08*p.s,.1*p.s,'#ff7a00');
+      if(me.leg>0)leg(p,me.side)}
+  }
+  const pos=1+rivals.filter(r=>me.done?r.done&&r.done<me.done:r.z>me.z).length;
+  box(8,8,W-16,36,'#1d2a33dd',8);
+  x.fillStyle='#fff';x.font='800 16px system-ui';x.textAlign='left';
+  x.fillText(`Place ${pos}/5   ${Math.max(0,LEN-me.z|0)} m left   ${me.ammo} darts`,18,31);
+  x.textAlign='right';x.fillText(`${(me.v*3.6).toFixed(0)} km/h  ${time.toFixed(1)} s`,W-18,31);
+  const cry=me.cryer;
+  if(cry&&cry.down>0){const X=W-148,Y=108;box(X,Y,140,140,'#fff',10);rider(X+70-cry.dir*48,Y+112,80,cry.col,4.5-cry.down,cry.dir);
+    x.fillStyle='#b00020';x.font='800 13px system-ui';x.textAlign='center';x.fillText(cry.n+': FAAA!',X+70,Y+132)}
+  x.textAlign='center';x.fillStyle='#111';
+  if(state==='count'){x.font='900 80px system-ui';x.fillText(Math.ceil(count),W/2,H*.4)}
+  else if(noteT>0){x.font='800 17px system-ui';x.fillText(note,W/2,94)}
+}
+function loop(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}
+const map={ArrowLeft:'L',ArrowRight:'R',ArrowDown:'B',ArrowUp:'P',a:'L',d:'R',s:'B',w:'P'};
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='z'&&!e.repeat)shoot();if(e.key.toLowerCase()==='x'&&!e.repeat)kick();if(e.key.toLowerCase()==='f'&&!e.repeat)shoot();const k=map[e.key];if(!k||state==='menu')return;e.preventDefault();keys[k]=1});
+addEventListener('keyup',e=>{keys[map[e.key]]=0});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+for(const b of document.querySelectorAll('[data-k]')){const k=b.dataset.k;
+  b.onpointerdown=e=>{e.preventDefault();if(k==='G')shoot();if(k==='K')kick();if(k==='F')shoot();keys[k]=1};
+  b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=0}
+$('go').onclick=()=>{$('go').blur();restart()};
+$('rs').onclick=()=>{$('rs').blur();restart()};
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='q'&&!e.repeat)restart()});
+reset();requestAnimationFrame(loop);
+</script></body></html>
